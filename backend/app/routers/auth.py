@@ -1,16 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+import re
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
-from app.schemas.user_schema import UserRegister   
 from app.config import ADMIN_PASSWORD, ADMIN_USERNAME
 from app.database import SessionLocal
 from app.models.user import User
+from app.utils.file_upload import save_file
 from app.utils.jwt_handler import create_token, decode_token
 from app.utils.password_hash import verify_password
-import re, shutil
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -57,42 +58,51 @@ async def register(
     email: str = Form(...),
     password: str = Form(...),
     phone: str = Form(None),
-    avatar: UploadFile = File(None),   # <-- avatar file
+    avatar: UploadFile = File(None),
     db: Session = Depends(get_db)
 ):
-    # check if email exists
-    existing_user = db.query(User).filter(User.email == email).first()
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Email already exists")
+    username = username.strip()
+    email = email.strip().lower()
 
-    # check if phone exists
+    if not username or len(username) < 3:
+        raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
+
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(status_code=400, detail="Invalid email format")
+
+    existing_user = db.query(User).filter((User.email == email) | (User.username == username)).first()
+    if existing_user:
+        if existing_user.email == email:
+            raise HTTPException(status_code=400, detail="Email already exists")
+        raise HTTPException(status_code=400, detail="Username already exists")
+
     if phone:
         existing_user = db.query(User).filter(User.phone == phone).first()
         if existing_user:
             raise HTTPException(status_code=400, detail="Phone number already registered")
-        # validate phone format
+
         pattern = r"^\+255\d{9}$"
         if not re.match(pattern, phone):
             raise HTTPException(status_code=400, detail="Phone must be in format +255XXXXXXXXX")
 
-    # hash password
+    if len(password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+
     hashed_password = pwd_context.hash(password)
 
-    # handle avatar file
     avatar_url = None
     if avatar:
-        file_path = f"uploads/avatars/{avatar.filename}"
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(avatar.file, buffer)
-        avatar_url = file_path  # or serve via static URL
+        try:
+            avatar_url = save_file(avatar, f"uploads/avatars/{avatar.filename}")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # create new user
     new_user = User(
         username=username,
         email=email,
         phone=phone,
         password=hashed_password,
-        avatar=avatar_url   # <-- save avatar path/url in DB
+        avatar=avatar_url
     )
 
     db.add(new_user)
