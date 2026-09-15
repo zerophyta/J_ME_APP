@@ -32,8 +32,6 @@ dependencies:
   video_player: ^2.6.0
   camera: ^0.11.0
   microphone: ^1.0.0
-  speech_to_text: ^5.0.0
-  speech_to_text_platform_interface: ^5.0.0
   speaker: ^0.1.0
   remote_config: ^2.0.0
   
