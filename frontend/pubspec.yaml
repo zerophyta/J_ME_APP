@@ -32,7 +32,6 @@ dependencies:
   video_player: ^2.6.0
   camera: ^0.11.0
   microphone: ^1.0.0
-  speaker: ^0.1.0
   remote_config: ^2.0.0
   
 dev_dependencies:
