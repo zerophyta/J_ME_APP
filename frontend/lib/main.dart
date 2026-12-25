@@ -10,6 +10,7 @@ import 'routes/settings_routes.dart';
 import 'routes/chat_routes.dart';
 import 'routes/status_routes.dart';
 import 'routes/home_routes.dart';
+import 'api/api_client.dart';
 
 const gold = Color(0xFFD4AF37);
 const blue = Color(0xFF3D8BFF);
@@ -65,8 +66,16 @@ class _JMeAppState extends State<JMeApp> {
     // Classify routes
     // publicRoutes: login, signup, password reset, etc.
     final Map<String, WidgetBuilder> publicRoutes = {
-      ...authRoutes, // keep your auth routes here
-      // If your authRoutes map uses '/login' and '/signup', they will be available publicly.
+      '/login': (context) => LoginScreen(
+            onLogin: (username, userId) async {
+              await auth.login(username: username, userId: userId);
+            },
+          ),
+      '/signup': (context) => SignupScreen(
+            onSignup: (username, userId) async {
+              await auth.login(username: username, userId: userId);
+            },
+          ),
     };
 
     // protectedRoutes: everything that requires authentication (home + features)
@@ -263,20 +272,46 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _userController = TextEditingController(text: 'jaram');
+  final _userController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final ApiClient _api = ApiClient();
   bool _loading = false;
 
   @override
   void dispose() {
     _userController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     setState(() => _loading = true);
-    // In a real app, validate credentials and call your auth API.
-    await widget.onLogin(_userController.text.trim(), 1);
-    setState(() => _loading = false);
+    try {
+      final identifier = _userController.text.trim();
+      final password = _passwordController.text;
+      final success = await _api.login(identifier, password);
+      if (!success) {
+        if (mounted) {
+          setState(() => _loading = false);
+        }
+        return;
+      }
+      final userId = await _api.getCurrentUserId();
+      if (userId == null) {
+        if (mounted) {
+          setState(() => _loading = false);
+        }
+        return;
+      }
+      await widget.onLogin(identifier, userId);
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   @override
@@ -289,9 +324,14 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             TextField(
               controller: _userController,
-              decoration: const InputDecoration(labelText: 'Username'),
+              decoration: const InputDecoration(labelText: 'Username or email'),
             ),
             const SizedBox(height: 12),
+            TextField(
+              controller: _passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
             ElevatedButton(
               onPressed: _loading ? null : _submit,
               child: _loading

@@ -64,7 +64,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _loadMessages() async {
     setState(() => loading = true);
     try {
-      final data = await api.getMessages(widget.chatId);
+      final data =
+          await api.getMessages(widget.chatId, userId: widget.userId);
       final filtered = data.where((m) {
         final sender = m["sender_id"];
         final receiver = m["receiver_id"];
@@ -79,12 +80,6 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _loadMessages() async {
-   final messages = await api.getMessages(chatId);
-   setState(() {
-    _messages = messages;
-  });
- }
   Future<void> _sendMessage() async {
     final content = messageController.text.trim();
     if (content.isEmpty) return;

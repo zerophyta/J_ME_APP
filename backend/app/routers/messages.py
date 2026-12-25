@@ -114,6 +114,28 @@ def send_message(
     return new_msg
 
 
+@router.get("/groups/{group_id}", response_model=list[MessageResponse])
+def get_group_messages(
+    group_id: int,
+    user_id: int,
+    chat_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    current_user_id = require_user_id(user_id, current_user)
+    group = db.query(Group).filter(Group.id == group_id).first()
+    if not group:
+        raise HTTPException(status_code=404, detail="Group does not exist")
+    membership = db.query(ChatMember).filter(
+        ChatMember.group_id == group_id,
+        ChatMember.user_id == current_user_id,
+    ).first()
+    if not membership and current_user_id != group.admin_id:
+        raise HTTPException(status_code=403, detail="Not a member of this group")
+    return db.query(Message).filter(
+        Message.group_id == group_id
+    ).order_by(Message.timestamp).all()
+
 
 @router.get("/", response_model=list[MessageResponse])
 def get_messages(

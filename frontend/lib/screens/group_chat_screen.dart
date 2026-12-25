@@ -49,7 +49,11 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Future<void> _loadMessages() async {
-    final data = await api.getMessages(widget.groupId, groupId: widget.groupId);
+    final data = await api.getMessages(
+      widget.groupId,
+      groupId: widget.groupId,
+      userId: widget.userId,
+    );
     setState(() {
       messages = data;
     });

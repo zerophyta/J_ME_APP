@@ -27,7 +27,8 @@ class _SecretChatScreenState extends State<SecretChatScreen> {
   }
 
   Future<void> _loadMessages() async {
-    final data = await api.getSecretMessages(widget.chatId);
+    final data =
+        await api.getSecretMessages(widget.chatId, widget.userId);
     setState(() {
       messages = data;
     });

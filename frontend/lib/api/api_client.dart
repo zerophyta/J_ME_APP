@@ -28,6 +28,21 @@ class ApiClient {
     await _secureStorage.write(key: 'auth_token', value: authToken);
   }
 
+  Future<int?> getCurrentUserId() async {
+    await loadToken();
+    if (token == null) return null;
+    final parts = token!.split('.');
+    if (parts.length != 3) return null;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final payload = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+      final id = payload['id'];
+      return id is int ? id : int.tryParse(id.toString());
+    } catch (_) {
+      return null;
+    }
+  }
+
   
   // 🟢 Root check
   Future<String> checkServer() async {
@@ -69,14 +84,14 @@ Future<bool> login(String email, String password) async {
 
 Future<Map<String, dynamic>> getUser(int userId) async {
   await loadToken();
-  final res = await http.get(Uri.parse("$baseUrl/users/$userId"),
+  final res = await http.get(Uri.parse("$baseUrl/user/$userId"),
       headers: _headers(auth: true));
   return jsonDecode(res.body);
   }
 
 Future<Map<String, dynamic>> updateUser(int userId, Map<String, dynamic> values) async {
   await loadToken();
-  final res = await http.put(Uri.parse("$baseUrl/users/$userId"),
+  final res = await http.put(Uri.parse("$baseUrl/user/$userId"),
       headers: _headers(auth: true), body: jsonEncode(values));
   return jsonDecode(res.body);
   }
@@ -86,16 +101,17 @@ Future<Map<String, dynamic>> updateUser(int userId, Map<String, dynamic> values)
 // ======================
 Future<List<dynamic>> getChats() async {
   await loadToken();
-  final res = await http.get(Uri.parse("$baseUrl/chats"),
+  final userId = await getCurrentUserId();
+  if (userId == null) throw Exception('Not authenticated');
+  final res = await http.get(Uri.parse("$baseUrl/user/$userId/chats"),
       headers: _headers(auth: true));
   return jsonDecode(res.body);
   }
 
 Future<Map<String, dynamic>> startChat(String identifier, int currentUserId) async {
   await loadToken();
-  final uri = Uri.parse("$baseUrl/chats/start").replace(queryParameters: {
+  final uri = Uri.parse("$baseUrl/user/$currentUserId/chats/start").replace(queryParameters: {
     "identifier": identifier,
-    "current_user_id": currentUserId.toString(),
   });
   final res = await http.post(uri, headers: _headers(auth: true));
   return jsonDecode(res.body);
@@ -107,6 +123,7 @@ Future<Map<String, dynamic>> startChat(String identifier, int currentUserId) asy
 // ======================
 Future<Map<String, dynamic>> sendMessage(int chatId, int senderId, String content,
     {int? receiverId, int? groupId}) async {
+  await loadToken();
   final body = jsonEncode({
     if (groupId == null) "chat_id": chatId,
     if (groupId != null) "group_id": groupId,
@@ -114,23 +131,35 @@ Future<Map<String, dynamic>> sendMessage(int chatId, int senderId, String conten
     "receiver_id": receiverId,
     "content": content,
   });
-  final res = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages"),
+  final res = await http.post(
+      Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/"),
       headers: _headers(auth: true), body: body);
   return jsonDecode(res.body);
   }
 
-Future<List<dynamic>> getMessages(int chatId, {int? groupId}) async {
-  final query = groupId == null ? "chat_id=$chatId" : "group_id=$groupId";
-  final res = await http.get(Uri.parse("$baseUrl/messages/?$query"),
-      headers: _headers(auth: true));
+Future<List<dynamic>> getMessages(int chatId, {int? groupId, int? userId}) async {
+  await loadToken();
+  final resolvedUserId = userId ?? await getCurrentUserId();
+  if (resolvedUserId == null) throw Exception('Not authenticated');
+  final uri = groupId == null
+      ? Uri.parse(
+          "$baseUrl/user/$resolvedUserId/chats/$chatId/messages/")
+          .replace(queryParameters: {"chat_id": chatId.toString()})
+      : Uri.parse(
+          "$baseUrl/user/$resolvedUserId/chats/$chatId/messages/groups/$groupId");
+  final res = await http.get(uri, headers: _headers(auth: true));
   return jsonDecode(res.body);
   }
 
-Future<List<dynamic>> getSecretMessages(int secretChatId) async {
+Future<List<dynamic>> getSecretMessages(int secretChatId, [int? userId]) async {
   await loadToken();
   final res = await http.get(
-      Uri.parse("$baseUrl/messages/?secret_chat_id=$secretChatId"),
-      headers: _headers(auth: true));
+    Uri.parse("$baseUrl/secret_chat/$secretChatId/messages"),
+    headers: _headers(auth: true),
+  );
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throw Exception('Failed to load secret messages');
+  }
   return jsonDecode(res.body);
   }
 
@@ -138,7 +167,7 @@ Future<List<dynamic>> getSecretMessages(int secretChatId) async {
 Future<bool> uploadFile(int chatId, int senderId, File file) async {
   await loadToken();
   final request = http.MultipartRequest(
-      'POST', Uri.parse("$baseUrl/user/{user_id}/messages/file/"));
+      'POST', Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/file/"));
   request.headers.addAll(_headers(auth: true));
   request.fields['chat_id'] = chatId.toString();
   request.fields['sender_id'] = senderId.toString();
@@ -178,6 +207,7 @@ Future<bool> deleteMessageForMe(int chatId, int messageId) async {
 // 3. Groups & Broadcast
 // ======================
 Future<Map<String, dynamic>> createGroup(String name, int adminId) async {
+  await loadToken();
   final body = jsonEncode({"name": name, "admin_id": adminId});
   final res = await http.post(Uri.parse("$baseUrl/groups/"),
       headers: _headers(auth: true), body: body);
@@ -198,10 +228,48 @@ Future<Map<String, dynamic>> sendBroadcast(int senderId, List<int> recipientIds,
     "recipient_ids": recipientIds,
     "content": content,
   });
-  final res = await http.post(Uri.parse("$baseUrl/broadcast"),
+  final res = await http.post(Uri.parse("$baseUrl/broadcasts/broadcast"),
       headers: _headers(auth: true), body: body);
   return jsonDecode(res.body);
   }
+
+Future<List<dynamic>> getAdminUsers() async {
+  await loadToken();
+  final res = await http.get(
+    Uri.parse("$baseUrl/admin/users"),
+    headers: _headers(auth: true),
+  );
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throw Exception(jsonDecode(res.body)['detail'] ?? 'Failed to load users');
+  }
+  return jsonDecode(res.body);
+}
+
+Future<Map<String, dynamic>> adminBroadcast(String content) async {
+  await loadToken();
+  final res = await http.post(
+    Uri.parse("$baseUrl/admin/broadcast"),
+    headers: _headers(auth: true),
+    body: jsonEncode({"sender_id": 0, "recipient_ids": [], "content": content}),
+  );
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throw Exception(jsonDecode(res.body)['detail'] ?? 'Broadcast failed');
+  }
+  return jsonDecode(res.body);
+}
+
+Future<Map<String, dynamic>> notifyUser(int userId, String content) async {
+  await loadToken();
+  final res = await http.post(
+    Uri.parse("$baseUrl/admin/notify/$userId"),
+    headers: _headers(auth: true),
+    body: jsonEncode({"sender_id": 0, "recipient_ids": [userId], "content": content}),
+  );
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throw Exception(jsonDecode(res.body)['detail'] ?? 'Notification failed');
+  }
+  return jsonDecode(res.body);
+}
 
 // ======================
 // 4. Privacy & Settings
@@ -496,7 +564,7 @@ Future<Map<String, dynamic>> joinGroupCall(int callId, int userId) async {
 Future<bool> uploadImage(int chatId, int senderId, File image) async {
   await loadToken();
   final request = http.MultipartRequest(
-      'POST', Uri.parse("$baseUrl/user/{user_id}/messages/image/"));
+      'POST', Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/image/"));
   request.headers.addAll(_headers(auth: true));
   request.fields['chat_id'] = chatId.toString();
   request.fields['sender_id'] = senderId.toString();
@@ -508,7 +576,7 @@ Future<bool> uploadImage(int chatId, int senderId, File image) async {
 Future<bool> uploadVideo(int chatId, int senderId, File video) async {
   await loadToken();
   final request = http.MultipartRequest(
-      'POST', Uri.parse("$baseUrl/user/{user_id}/messages/video/"));
+      'POST', Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/video/"));
   request.headers.addAll(_headers(auth: true));
   request.fields['chat_id'] = chatId.toString();
   request.fields['sender_id'] = senderId.toString();
@@ -520,7 +588,7 @@ Future<bool> uploadVideo(int chatId, int senderId, File video) async {
 Future<bool> uploadAudio(int chatId, int senderId, File audio) async {
   await loadToken();
   final request = http.MultipartRequest(
-      'POST', Uri.parse("$baseUrl/user/{user_id}/messages/audio/"));
+      'POST', Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/audio/"));
   request.headers.addAll(_headers(auth: true));
   request.fields['chat_id'] = chatId.toString();
   request.fields['sender_id'] = senderId.toString();
@@ -532,7 +600,7 @@ Future<bool> uploadAudio(int chatId, int senderId, File audio) async {
 Future<bool> uploadDocument(int chatId, int senderId, File document) async {
   await loadToken();
   final request = http.MultipartRequest(
-      'POST', Uri.parse("$baseUrl/user/{user_id}/messages/document/"));
+      'POST', Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/document/"));
   request.headers.addAll(_headers(auth: true));
   request.fields['chat_id'] = chatId.toString();
   request.fields['sender_id'] = senderId.toString();
@@ -544,7 +612,7 @@ Future<bool> uploadDocument(int chatId, int senderId, File document) async {
 Future<bool> uploadSticker(int chatId, int senderId, File sticker) async {
   await loadToken();
   final request = http.MultipartRequest(
-      'POST', Uri.parse("$baseUrl/user/{user_id}/messages/sticker/"));
+      'POST', Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/sticker/"));
   request.headers.addAll(_headers(auth: true));
   request.fields['chat_id'] = chatId.toString();
   request.fields['sender_id'] = senderId.toString();
@@ -556,7 +624,7 @@ Future<bool> uploadSticker(int chatId, int senderId, File sticker) async {
 Future<bool> uploadVoiceNote(int chatId, int senderId, File voiceNote) async {
   await loadToken();
   final request = http.MultipartRequest(
-      'POST', Uri.parse("$baseUrl/user/{user_id}/messages/voice_note/"));
+      'POST', Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/voice_note/"));
   request.headers.addAll(_headers(auth: true));
   request.fields['chat_id'] = chatId.toString();
   request.fields['sender_id'] = senderId.toString();
@@ -574,7 +642,7 @@ Future<bool> uploadLocation(int chatId, int senderId, double latitude, double lo
     "latitude": latitude,
     "longitude": longitude,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/location/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/location/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -587,7 +655,7 @@ Future<bool> uploadContact(int chatId, int senderId, String contactName, String 
     "contact_name": contactName,
     "contact_number": contactNumber,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/contact/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/contact/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -600,7 +668,7 @@ Future<bool> uploadPoll(int chatId, int senderId, String question, List<String> 
     "question": question,
     "options": options,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/poll/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/poll/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -613,7 +681,7 @@ Future<bool> uploadEvent(int chatId, int senderId, String eventName, String even
     "event_name": eventName,
     "event_date": eventDate,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/event/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/event/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -626,7 +694,7 @@ Future<bool> uploadTask(int chatId, int senderId, String taskName, String dueDat
     "task_name": taskName,
     "due_date": dueDate,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/task/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/task/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -638,7 +706,7 @@ Future<bool> uploadAnnouncement(int chatId, int senderId, String announcement) a
     "sender_id": senderId,
     "announcement": announcement,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/announcement/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/announcement/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -651,7 +719,7 @@ Future<bool> uploadReminder(int chatId, int senderId, String reminderText, Strin
     "reminder_text": reminderText,
     "reminder_time": reminderTime,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/reminder/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/reminder/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -664,7 +732,7 @@ Future<bool> uploadReaction(int chatId, int senderId, int messageId, String reac
     "message_id": messageId,
     "reaction": reaction,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/reaction/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/reaction/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -677,7 +745,7 @@ Future<bool> uploadStickerPack(int chatId, int senderId, String packName, List<S
     "pack_name": packName,
     "stickers": stickers,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/sticker_pack/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/sticker_pack/"),
       headers: _headers(auth: true), body: body);
   return response.statusCode == 200;
   }
@@ -700,7 +768,7 @@ Future<void> sendAttachments(int chatId, int senderId, List<Map<String, dynamic>
     "sender_id": senderId,
     "attachments": attachments,
   });
-  final response = await http.post(Uri.parse("$baseUrl/user/{user_id}/messages/attachments/"),
+  final response = await http.post(Uri.parse("$baseUrl/user/$senderId/chats/$chatId/messages/attachments/"),
       headers: _headers(auth: true), body: body);
   if (response.statusCode != 200) {
     throw Exception('Failed to send attachments');

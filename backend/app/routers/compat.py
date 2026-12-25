@@ -81,6 +81,11 @@ def send_secret_message(payload: Dict[str, Any]):
     return {"status": "success", "message": message}
 
 
+@router.get("/secret_chat/{chat_id}/messages")
+def get_secret_messages(chat_id: int):
+    return _secret_messages.get(chat_id, [])
+
+
 @router.post("/secret_chat/timer")
 def set_secret_timer(payload: Dict[str, Any]):
     chat_id = payload.get("chat_id")

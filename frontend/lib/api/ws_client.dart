@@ -1,15 +1,22 @@
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class WsClient {
   WebSocketChannel? _channel;
   String? token;
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+
+  Future<void> _loadToken() async {
+    token ??= await _secureStorage.read(key: 'auth_token');
+  }
 
   void setToken(String authToken) {
     token = authToken;
   }
 
-  void connectUser({required int userId}) {
+  Future<void> connectUser({required int userId}) async {
+    await _loadToken();
     if (token == null) return;
     _channel = WebSocketChannel.connect(
       Uri.parse("ws://127.0.0.1:8000/ws/user/$userId").replace(
@@ -18,7 +25,8 @@ class WsClient {
     );
   }
 
-  void connectChat({required int chatId}) {
+  Future<void> connectChat({required int chatId}) async {
+    await _loadToken();
     if (token == null) return;
     _channel = WebSocketChannel.connect(
       Uri.parse("ws://127.0.0.1:8000/ws/chat/$chatId").replace(
@@ -27,14 +35,19 @@ class WsClient {
     );
   }
 
-  void connectCall({required int userId}) {
+  Future<void> connectCall({required int userId, required int chatId}) async {
+    await _loadToken();
+    if (token == null) return;
     _channel = WebSocketChannel.connect(
-      Uri.parse("ws://127.0.0.1:8000/ws/call/$userId"),
+      Uri.parse(
+        "ws://127.0.0.1:8000/user/$userId/chats/$chatId/calls/ws",
+      ).replace(queryParameters: {"token": token!}),
     );
   }
 
   Stream<dynamic> get stream =>
-      _channel!.stream.map((event) => jsonDecode(event));
+      _channel?.stream.map((event) => jsonDecode(event)) ??
+      Stream<dynamic>.empty();
 
   void send(Map<String, dynamic> data) {
     _channel?.sink.add(jsonEncode(data));

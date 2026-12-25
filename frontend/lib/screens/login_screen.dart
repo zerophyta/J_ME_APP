@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final Future<void> Function(String username, int userId)? onLogin;
+
+  const LoginScreen({super.key, this.onLogin});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -23,7 +25,12 @@ class _LoginScreenState extends State<LoginScreen> {
       message = success ? "Login successful " : "Login failed ";
     });
     if (success) {
-      Navigator.pushNamed(context, "/chat");
+      final userId = await api.getCurrentUserId();
+      if (userId != null && widget.onLogin != null) {
+        await widget.onLogin!(identifierController.text, userId);
+      }
+      if (!mounted) return;
+      Navigator.pushReplacementNamed(context, "/home");
     }
   }
 

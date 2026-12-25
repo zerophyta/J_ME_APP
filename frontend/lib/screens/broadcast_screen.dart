@@ -27,7 +27,8 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
       return;
     }
     try {
-      final result = await _api.sendBroadcast(widget.senderId, content, recipients);
+      final result =
+          await _api.sendBroadcast(widget.senderId, recipients, content);
       setState(() => _message = result['message']?.toString() ?? 'Broadcast sent');
       _contentController.clear();
     } catch (error) {
