@@ -2,20 +2,19 @@ import re
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.security import OAuth2PasswordBearer
-from passlib.context import CryptContext
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.config import ADMIN_PASSWORD, ADMIN_USERNAME
+from app.config import ADMIN_PASSWORD, ADMIN_USERNAME, ADMIN_ID
 from app.database import SessionLocal
 from app.models.user import User
 from app.utils.file_upload import save_file
 from app.utils.jwt_handler import create_token, decode_token
 from app.utils.password_hash import verify_password
+from app.utils.password_hash import hash_password
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 class LoginRequest(BaseModel):
     identifier: str
@@ -35,7 +34,9 @@ def login(credentials: LoginRequest, db: Session = Depends(get_db)):
 
     # check admin login
     if identifier == ADMIN_USERNAME and password == ADMIN_PASSWORD:
-        token = create_token({"role": "admin", "email": identifier})
+        if not ADMIN_ID:
+            raise HTTPException(status_code=500, detail="Admin account is not configured")
+        token = create_token({"id": ADMIN_ID, "role": "admin", "email": identifier})
         return {"success": True, "token": token, "role": "admin"}
 
     # try email
@@ -88,7 +89,10 @@ async def register(
     if len(password) < 8:
         raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
 
-    hashed_password = pwd_context.hash(password)
+    try:
+        hashed_password = hash_password(password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     avatar_url = None
     if avatar:

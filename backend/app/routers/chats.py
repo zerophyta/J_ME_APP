@@ -6,9 +6,9 @@ from app.models.secret_chat import SecretChat
 from app.models.user import User
 from app.schemas.chat_schema import ChatResponse
 from app.schemas.secret_chat_schema import SecretChatResponse
-from app.dependencies import USER_SCOPE
+from app.dependencies import get_current_user, AuthenticatedUser, require_user_id
 
-router = APIRouter(prefix="/user/{user_id}/chats", tags=["Chats"], dependencies=USER_SCOPE)
+router = APIRouter(prefix="/user/{user_id}/chats", tags=["Chats"])
 
 def get_db():
     db = SessionLocal()
@@ -19,7 +19,13 @@ def get_db():
 
 # Normal chat
 @router.post("/start", response_model=ChatResponse)
-def start_chat(identifier: str, current_user_id: int, db: Session = Depends(get_db)):
+def start_chat(
+    identifier: str,
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    current_user_id = require_user_id(user_id, current_user)
    # validate current user
     current_user = db.query(User).filter(User.id == current_user_id).first()
     if not current_user:
@@ -59,6 +65,13 @@ def start_chat(identifier: str, current_user_id: int, db: Session = Depends(get_
 
 # Get all normal chats
 @router.get("/", response_model=list[ChatResponse])
-def get_chats(db: Session = Depends(get_db)):
-    return db.query(Chat).all()
+def get_chats(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    current_user_id = require_user_id(user_id, current_user)
+    return db.query(Chat).filter(
+        (Chat.user1_id == current_user_id) | (Chat.user2_id == current_user_id)
+    ).all()
 

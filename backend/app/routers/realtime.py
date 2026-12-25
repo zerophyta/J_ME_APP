@@ -3,6 +3,10 @@ from sqlalchemy.orm import Session
 from datetime import datetime
 from app.database import SessionLocal
 from app.models.message import Message
+from app.models.chat import Chat
+from app.models.secret_chat import SecretChat
+from app.models.group_member import GroupMember
+from app.dependencies import authenticate_websocket
 
 router = APIRouter(prefix="/ws", tags=["Realtime"])
 
@@ -55,14 +59,33 @@ def get_db():
 # Group Chat WebSocket
 # ---------------------------
 @router.websocket("/chat/{chat_id}")
-async def chat_ws(websocket: WebSocket, chat_id: int, db: Session = Depends(get_db)):
+async def chat_ws(
+    websocket: WebSocket,
+    chat_id: int,
+    token: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    try:
+        principal = authenticate_websocket(token, db)
+    except Exception:
+        await websocket.close(code=1008)
+        return
+    if principal.id is None:
+        await websocket.close(code=1008)
+        return
+
+    chat = db.query(Chat).filter(Chat.id == chat_id).first()
+    if not chat or principal.id not in [chat.user1_id, chat.user2_id]:
+        await websocket.close(code=1008)
+        return
+
     await manager.connect_chat(chat_id, websocket)
     try:
         while True:
             data = await websocket.receive_json()
             new_msg = Message(
                 chat_id=chat_id,
-                sender_id=data["sender_id"],
+                sender_id=principal.id,
                 content=data["content"],
                 timestamp=datetime.utcnow()
             )
@@ -84,13 +107,39 @@ async def chat_ws(websocket: WebSocket, chat_id: int, db: Session = Depends(get_
 # Individual Chat WebSocket
 # ---------------------------
 @router.websocket("/user/{user_id}")
-async def user_ws(websocket: WebSocket, user_id: int):
+async def user_ws(
+    websocket: WebSocket,
+    user_id: int,
+    token: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    try:
+        principal = authenticate_websocket(token, db)
+    except Exception:
+        await websocket.close(code=1008)
+        return
+    if principal.id is None or principal.id != user_id:
+        await websocket.close(code=1008)
+        return
+
     await manager.connect_user(user_id, websocket)
     try:
         while True:
             data = await websocket.receive_json()
             # data expected: {"receiver_id": 2, "content": "Hello"}
-            await manager.send_to_user(data["receiver_id"], {
+            receiver_id = data.get("receiver_id")
+            content = data.get("content")
+            if not isinstance(receiver_id, int) or not isinstance(content, str) or not content:
+                await websocket.send_json({"type": "error", "message": "Invalid message"})
+                continue
+            chat = db.query(Chat).filter(
+                ((Chat.user1_id == user_id) & (Chat.user2_id == receiver_id)) |
+                ((Chat.user2_id == user_id) & (Chat.user1_id == receiver_id))
+            ).first()
+            if not chat:
+                await websocket.send_json({"type": "error", "message": "No chat with receiver"})
+                continue
+            await manager.send_to_user(receiver_id, {
                 "type": "direct_message",
                 "sender_id": user_id,
                 "content": data["content"],

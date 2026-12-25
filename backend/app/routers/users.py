@@ -4,9 +4,9 @@ from app.database import SessionLocal # get_db
 from app.models.user import User
 from app.schemas.user_schema import UserResponse, UserUpdate
 from app.utils.password_hash import hash_password
-from app.dependencies import USER_SCOPE
+from app.dependencies import get_current_user, AuthenticatedUser, require_user_id
 
-router = APIRouter(prefix="/user", tags=["Users"], dependencies=USER_SCOPE)
+router = APIRouter(prefix="/user", tags=["Users"])
 
 def get_db():
     db = SessionLocal()
@@ -17,7 +17,12 @@ def get_db():
 
 # GET user info
 @router.get("/{user_id}", response_model=UserResponse)
-def get_user(user_id: int, db: Session = Depends(get_db)):
+def get_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    require_user_id(user_id, current_user)
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -25,7 +30,13 @@ def get_user(user_id: int, db: Session = Depends(get_db)):
 
 # UPDATE user info
 @router.put("/{user_id}", response_model=UserResponse)
-def update_user(user_id: int, user_update: UserUpdate, db: Session = Depends(get_db)):
+def update_user(
+    user_id: int,
+    user_update: UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    require_user_id(user_id, current_user)
     db_user = db.query(User).filter(User.id == user_id).first()
     if not db_user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -48,7 +59,12 @@ def update_user(user_id: int, user_update: UserUpdate, db: Session = Depends(get
 
 # DELETE user
 @router.delete("/{user_id}")
-def delete_user(user_id: int, db: Session = Depends(get_db)):
+def delete_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    require_user_id(user_id, current_user)
     db_user = db.query(User).filter(User.id == user_id).first()
     if not db_user:
         raise HTTPException(status_code=404, detail="User not found")

@@ -5,6 +5,7 @@ from app.models.secret_chat import SecretChat
 from app.models.user import User
 from app.schemas.secret_chat_schema import SecretChatCreate, SecretChatResponse
 from datetime import datetime
+from app.dependencies import get_current_user, AuthenticatedUser, require_user_id
 
 router = APIRouter(prefix="/secret_chat", tags=["SecretChat"])
 
@@ -16,7 +17,13 @@ def get_db():
         db.close()
 
 @router.post("/start-secret", response_model=SecretChatResponse)
-def start_secret_chat(identifier: str, current_user_id: int, db: Session = Depends(get_db)):
+def start_secret_chat(
+    identifier: str,
+    current_user_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    current_user_id = require_user_id(current_user_id, current_user)
     # validate current user
     current_user = db.query(User).filter(User.id == current_user_id).first()
     if not current_user:
@@ -58,6 +65,13 @@ def start_secret_chat(identifier: str, current_user_id: int, db: Session = Depen
 
 # Get all secret chats
 @router.get("/secret", response_model=list[SecretChatResponse])
-def get_secret_chats(db: Session = Depends(get_db)):
-    return db.query(SecretChat).all()
+def get_secret_chats(
+    current_user_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    current_user_id = require_user_id(current_user_id, current_user)
+    return db.query(SecretChat).filter(
+        (SecretChat.user1_id == current_user_id) | (SecretChat.user2_id == current_user_id)
+    ).all()
 

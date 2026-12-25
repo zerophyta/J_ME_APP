@@ -1,10 +1,11 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:io';
 
 class ApiClient {
   final String baseUrl = "http://127.0.0.1:8000"; // Ubuntu backend IP
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
   // 🔑 Store JWT token after login
   String? token;
@@ -19,14 +20,12 @@ class ApiClient {
   }
 
   Future<void> loadToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    token = prefs.getString('auth_token');
+    token = await _secureStorage.read(key: 'auth_token');
   }
 
   Future<void> saveToken(String authToken) async {
-    final prefs = await SharedPreferences.getInstance();
     token = authToken;
-    await prefs.setString('auth_token', authToken);
+    await _secureStorage.write(key: 'auth_token', value: authToken);
   }
 
   

@@ -3,16 +3,27 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 class WsClient {
   WebSocketChannel? _channel;
+  String? token;
+
+  void setToken(String authToken) {
+    token = authToken;
+  }
 
   void connectUser({required int userId}) {
+    if (token == null) return;
     _channel = WebSocketChannel.connect(
-      Uri.parse("ws://127.0.0.1:8000/ws/user/$userId"),
+      Uri.parse("ws://127.0.0.1:8000/ws/user/$userId").replace(
+        queryParameters: {"token": token!},
+      ),
     );
   }
 
   void connectChat({required int chatId}) {
+    if (token == null) return;
     _channel = WebSocketChannel.connect(
-      Uri.parse("ws://127.0.0.1:8000/ws/chat/$chatId"),
+      Uri.parse("ws://127.0.0.1:8000/ws/chat/$chatId").replace(
+        queryParameters: {"token": token!},
+      ),
     );
   }
 

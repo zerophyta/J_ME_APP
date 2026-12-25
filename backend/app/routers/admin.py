@@ -1,11 +1,12 @@
-import os
 from fastapi import APIRouter, Depends, HTTPException
 from datetime import datetime
 from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models.user import User
 from app.models.message import Message
+from app.models.group import Group
 from app.schemas.broadcast_schema import BroadcastMessageRequest
+from app.dependencies import require_admin, AuthenticatedUser
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -16,17 +17,18 @@ def get_db():
     finally:
         db.close()
 
-# read admin id from dotenv
-ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
-
 @router.post("/broadcast")
-def broadcast_message(request: BroadcastMessageRequest, db: Session = Depends(get_db)):
-    # validate admin via dotenv
-    if ADMIN_ID == 0:
-        raise HTTPException(status_code=500, detail="Admin ID not configured in .env")
+def broadcast_message(
+    request: BroadcastMessageRequest,
+    db: Session = Depends(get_db),
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    if current_admin.id is None:
+        raise HTTPException(status_code=401, detail="Admin authentication required")
+    admin_id = current_admin.id
 
     # fetch all users except admin
-    users = db.query(User).filter(User.id != ADMIN_ID).all()
+    users = db.query(User).filter(User.id != admin_id).all()
 
     if not users:
         raise HTTPException(status_code=404, detail="No users found to broadcast")
@@ -34,7 +36,7 @@ def broadcast_message(request: BroadcastMessageRequest, db: Session = Depends(ge
     # create message for each user
     for u in users:
         msg = Message(
-            sender_id=ADMIN_ID,
+            sender_id=admin_id,
             receiver_id=u.id,
             content=request.content,
             timestamp=datetime.utcnow()
@@ -47,22 +49,28 @@ def broadcast_message(request: BroadcastMessageRequest, db: Session = Depends(ge
         "status": "success",
         "sent_to": len(users),
         "content": request.content,
-        "sender_id": ADMIN_ID
+        "sender_id": admin_id
     }
 
 
 # 🔹 Notify single user
 @router.post("/notify/{user_id}")
-def notify_user(user_id: int, request: BroadcastMessageRequest, db: Session = Depends(get_db)):
-    if ADMIN_ID == 0:
-        raise HTTPException(status_code=500, detail="Admin ID not configured in .env")
+def notify_user(
+    user_id: int,
+    request: BroadcastMessageRequest,
+    db: Session = Depends(get_db),
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
+    if current_admin.id is None:
+        raise HTTPException(status_code=401, detail="Admin authentication required")
+    admin_id = current_admin.id
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
     msg = Message(
-        sender_id=ADMIN_ID,
+        sender_id=admin_id,
         receiver_id=user.id,
         content=request.content,
         timestamp=datetime.utcnow()
@@ -78,13 +86,19 @@ def notify_user(user_id: int, request: BroadcastMessageRequest, db: Session = De
 
 # 🔹 Get all users (names + IDs)
 @router.get("/users")
-def list_users(db: Session = Depends(get_db)):
+def list_users(
+    db: Session = Depends(get_db),
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
     users = db.query(User).all()
     return [{"id": u.id, "username": u.username} for u in users]
 
 # 🔹 Get all groups (names + IDs)
 @router.get("/groups")
-def list_groups(db: Session = Depends(get_db)):
+def list_groups(
+    db: Session = Depends(get_db),
+    current_admin: AuthenticatedUser = Depends(require_admin),
+):
     groups = db.query(Group).all()
     return [{"id": g.id, "name": g.name} for g in groups]
 
