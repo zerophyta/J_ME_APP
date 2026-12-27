@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from datetime import datetime
+from datetime import datetime, timezone
 from app.database import SessionLocal
-from app.models import Broadcast, BroadcastRecipient, User, ChatMember
+from app.models import Broadcast, BroadcastRecipient, User
+from app.models.group_member import GroupMember
 from app.models.chat import Chat
 from app.models.secret_chat import SecretChat
 from app.models.message import Message   # ✅ ongeza hii
@@ -40,17 +41,14 @@ def send_broadcast(
 
     # check kama recipients wako kwenye chat moja na sender (group OR normal OR secret)
     for rid in unique_recipient_ids:
-        in_group = db.query(ChatMember).filter(
-            ChatMember.chat_id.in_(
-                db.query(ChatMember.chat_id).filter(ChatMember.user_id == sender.id)
-            ),
-            ChatMember.user_id == rid
-        ).first()
+        sender_groups = db.query(GroupMember.group_id).filter(
+         GroupMember.user_id == sender_id
+       )
 
-        in_normal = db.query(Chat).filter(
-            ((Chat.user1_id == sender.id) & (Chat.user2_id == rid)) |
-            ((Chat.user2_id == sender.id) & (Chat.user1_id == rid))
-        ).first()
+        in_group = db.query(GroupMember).filter(
+             GroupMember.group_id.in_(sender_groups),
+             GroupMember.user_id == rid
+       ).first()
 
         in_secret = db.query(SecretChat).filter(
             ((SecretChat.user1_id == sender.id) & (SecretChat.user2_id == rid)) |
@@ -75,7 +73,7 @@ def send_broadcast(
             sender_id=sender_id,
             receiver_id=rid,
             content=request.content,
-            timestamp=datetime.timezone.utc()
+            timestamp=datetime.now(timezone.utc)
         )
         db.add(msg)
 

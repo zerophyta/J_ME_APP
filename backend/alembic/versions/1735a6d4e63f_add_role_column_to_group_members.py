@@ -18,13 +18,8 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade():
-    # hapa unaongeza column mpya
-    op.add_column(
-        'group_members',
-        sa.Column('role', sa.String(), nullable=False, default='member')
-    )
+    pass
+
 
 def downgrade():
-    # hapa unaondoa column kama ukirudisha migration nyuma
-    op.drop_column('group_members', 'role')
-
+    pass

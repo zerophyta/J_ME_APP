@@ -13,9 +13,19 @@ from app.database import Base
 config = context.config
 
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
+
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-config.set_main_option("sqlalchemy.url", str(DATABASE_URL))
+if not DATABASE_URL:
+    raise ValueError("DATABASE_URL is missing from .env")
+
+config.set_main_option(
+    "sqlalchemy.url",
+    DATABASE_URL.replace("%", "%%")
+)
+
+
+
 target_metadata = Base.metadata
 
 # Interpret the config file for Python logging.

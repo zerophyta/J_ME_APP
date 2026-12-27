@@ -15,5 +15,9 @@ class Group(Base):
 
 
         # Relationships
-    members = relationship("ChatMember", back_populates="group", cascade="all, delete-orphan")
+    members = relationship(
+    "GroupMember",
+    back_populates="group",
+    cascade="all, delete-orphan"
+    )
     messages = relationship("Message", back_populates="group", cascade="all, delete-orphan")

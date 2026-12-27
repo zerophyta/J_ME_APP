@@ -13,4 +13,4 @@ class ChatMember(Base):
     # Relationships
     chat = relationship("Chat", back_populates="members")
     user = relationship("User", back_populates="chat_memberships")
-    group = relationship("Group", back_populates="members")
+    group = relationship("Group")
